@@ -10,7 +10,12 @@
 הנתונים נשמרים בגיליון ב-Google Drive, והסקריפט מחזיר אותם רק למי שמזין את קוד הכניסה שמוגדר במאפייני הסקריפט (`ACCESS_CODE`).
 אחרי 8 ניסיונות שגויים הסקריפט ננעל לרבע שעה.
 
-## הקמה
+## פרסום ב-GitHub Pages
+1. Settings ← General ← Danger Zone ← Change visibility ← Public (רק הקוד גלוי, בלי נתונים).
+2. Settings ← Pages ← Deploy from a branch ← main ← /(root) ← Save.
+3. הכתובת: https://sara500h.github.io/tables-app/
+
+## הקמת הגיליון
 1. גיליון חדש ב-Google Sheets ← תוספים ← Apps Script.
 2. מוחקים את התוכן ומדביקים את `apps-script/Code.gs`. שומרים.
 3. הגדרות הפרויקט (גלגל השיניים) ← מאפייני סקריפט ← הוספה: `ACCESS_CODE` עם קוד של לפחות 6 תווים.
