@@ -282,7 +282,7 @@ function seedSettings_() {
   return {
     id: 'main',
     depositPct: 30,
-    balanceDaysBefore: 3,
+    balanceDaysBefore: 0,
     freeCancelHours: 48,
     lateCancelFeePct: 50,
     policyLegalNote: 'התנאים כפופים להוראות הדין ולזכויות הביטול הקבועות בחוק.',

@@ -31,7 +31,7 @@ function toast(msg) {
 /* ================= אחסון וסנכרון ================= */
 const LS = { url: 'tables.api', code: 'tables.code', data: 'tables.data', queue: 'tables.queue' };
 const COLS = ['workshops','settings','quotes','bookings','tasks','inquiries','ideas','equipment','marketing'];
-const DEFAULT_SETTINGS = { id: 'main', depositPct: 30, balanceDaysBefore: 3, freeCancelHours: 48, lateCancelFeePct: 50,
+const DEFAULT_SETTINGS = { id: 'main', depositPct: 30, balanceDaysBefore: 0, freeCancelHours: 48, lateCancelFeePct: 50,
   policyLegalNote: 'התנאים כפופים להוראות הדין ולזכויות הביטול הקבועות בחוק.', businessName: 'TABLES', businessDetails: '',
   followupDaysAfter: 1, followupMsg: 'היי, היה לנו כיף להתארח אצלכם אתמול! 🤍\n\nנשמח לשמוע איך הייתה החוויה שלכם בסדנה, מה אהבתם ואם יש משהו שהייתם מציעים לנו לשפר.\n\nתודה שבחרתם ב-TABLES, נשמח להיפגש שוב סביב השולחן!\n\nTABLES | Culinary Workshops' };
 
@@ -141,12 +141,13 @@ function quoteCalc(q) {
   return { base, addons, travel, disc, computed, total, deposit, balance: total - deposit,
     balanceDue: q.eventDate ? addDays(q.eventDate, -num(pol.balanceDaysBefore)) : '' };
 }
+const balWhen = (days, date) => num(days) === 0 ? ' ביום האירוע' : (date ? ' עד ' + shortD(date) : '');
 function policySnapshot() { const s = S(); return { depositPct: num(s.depositPct), balanceDaysBefore: num(s.balanceDaysBefore), freeCancelHours: num(s.freeCancelHours), lateCancelFeePct: num(s.lateCancelFeePct), policyLegalNote: s.policyLegalNote || '' }; }
 function policyLines(p) {
   return [
     `מקדמה בשיעור ${num(p.depositPct)}% בעת סגירת ההזמנה.`,
     'שריון התאריך נעשה רק לאחר קבלת המקדמה.',
-    `יתרת התשלום עד ${num(p.balanceDaysBefore)} ימים לפני האירוע.`,
+    num(p.balanceDaysBefore) === 0 ? 'יתרת התשלום ביום האירוע, לפני תחילת הסדנה.' : `יתרת התשלום עד ${num(p.balanceDaysBefore)} ימים לפני האירוע.`,
     `ביטול יותר מ־${num(p.freeCancelHours)} שעות לפני האירוע: החזר מלא, ללא דמי ביטול.`,
     `ביטול בתוך ${num(p.freeCancelHours)} שעות לפני האירוע: דמי ביטול בשיעור ${num(p.lateCancelFeePct)}% מסכום ההזמנה הכולל.`,
   ].concat(has(p.policyLegalNote) ? [p.policyLegalNote] : []);
@@ -397,7 +398,7 @@ function calcBox(q) {
     ${has(q.manualTotal) ? `<div class="l"><span class="muted">לפי החישוב</span><span class="muted">${money(c.computed)}</span></div>` : ''}
     <div class="l tot"><span>מחיר סופי${has(q.manualTotal) ? ' (נקבע ידנית)' : ''}</span><span>${money(c.total)}</span></div>
     <div class="l small"><span>מקדמה ${num((q.policy || S()).depositPct)}%</span><span>${money(c.deposit)}</span></div>
-    <div class="l small"><span>יתרה${c.balanceDue ? ' עד ' + shortD(c.balanceDue) : ''}</span><span>${money(c.balance)}</span></div>
+    <div class="l small"><span>יתרה${balWhen((q.policy || S()).balanceDaysBefore, c.balanceDue)}</span><span>${money(c.balance)}</span></div>
   </div>`;
 }
 function viewQuoteEdit(q) {
@@ -565,7 +566,7 @@ route(/^\/booking\/([\w-]+)\/print$/, id => {
       <div class="l"><span>סכום ההזמנה</span><span>${money(b.total)}</span></div>
       <div class="l"><span>מקדמה ${num(p.depositPct)}%</span><span>${money(b.deposit)}</span></div>
       <div class="l"><span>התקבל עד היום</span><span>${money(paid)}</span></div>
-      <div class="l tot"><span>יתרה לתשלום${b.balanceDue && paid < num(b.total) ? ' עד ' + shortD(b.balanceDue) : ''}</span><span>${money(Math.max(num(b.total) - paid, 0))}</span></div></div>
+      <div class="l tot"><span>יתרה לתשלום${b.balanceDue && paid < num(b.total) ? balWhen(p.balanceDaysBefore, b.balanceDue) : ''}</span><span>${money(Math.max(num(b.total) - paid, 0))}</span></div></div>
     <p class="small">${st.k === 'pending' ? 'התאריך ישוריין לאחר קבלת המקדמה.' : 'התאריך משוריין עבורכם.'}</p>
     ${policyDoc(p)}`,
     b.status === 'cancelled' ? 'ההזמנה הזו בוטלה.' : '');
@@ -684,7 +685,7 @@ route(/^\/booking\/([\w-]+)$/, id => {
   <div class="card"><div class="calc">
     <div class="l"><span>סכום ההזמנה</span><span>${money(b.total)}</span></div>
     <div class="l"><span>מקדמה (${num(p.depositPct)}%)</span><span>${money(b.deposit)} ${paid >= num(b.deposit) ? '<span class="pill ok">התקבלה</span>' : ''}</span></div>
-    <div class="l"><span>יתרה עד ${shortD(b.balanceDue)}</span><span>${money(num(b.total) - num(b.deposit))}</span></div>
+    <div class="l"><span>יתרה${balWhen(p.balanceDaysBefore, b.balanceDue)}</span><span>${money(num(b.total) - num(b.deposit))}</span></div>
     <div class="l"><span>שולם עד עכשיו</span><span>${money(paid)}</span></div>
     <div class="l tot"><span>נותר לתשלום</span><span>${money2(num(b.total) - paid)}</span></div>
   </div>
@@ -1017,7 +1018,7 @@ route(/^\/settings$/, () => {
   <form id="pForm" data-editing="1">
   <div class="card"><h3>תשלומים</h3><div class="grid2">
     <label class="f"><span>מקדמה (%)</span><input type="number" inputmode="numeric" id="p_depositPct" value="${esc(s.depositPct)}"></label>
-    <label class="f"><span>יתרה עד כמה ימים לפני</span><input type="number" inputmode="numeric" id="p_balanceDaysBefore" value="${esc(s.balanceDaysBefore)}"></label></div></div>
+    <label class="f"><span>יתרה עד כמה ימים לפני (0 = ביום האירוע)</span><input type="number" inputmode="numeric" id="p_balanceDaysBefore" value="${esc(s.balanceDaysBefore)}"></label></div></div>
   <div class="card"><h3>ביטולים</h3><div class="grid2">
     <label class="f"><span>ביטול ללא דמים עד (שעות לפני)</span><input type="number" inputmode="numeric" id="p_freeCancelHours" value="${esc(s.freeCancelHours)}"></label>
     <label class="f"><span>דמי ביטול מאוחר (%)</span><input type="number" inputmode="numeric" id="p_lateCancelFeePct" value="${esc(s.lateCancelFeePct)}"></label></div>
