@@ -235,6 +235,8 @@ function seedSettings_() {
     freeCancelHours: 48,
     lateCancelFeePct: 50,
     policyLegalNote: 'התנאים כפופים להוראות הדין ולזכויות הביטול הקבועות בחוק.',
+    followupDaysAfter: 1,
+    followupMsg: 'היי, היה לנו כיף להתארח אצלכם אתמול! 🤍\n\nנשמח לשמוע איך הייתה החוויה שלכם בסדנה, מה אהבתם ואם יש משהו שהייתם מציעים לנו לשפר.\n\nתודה שבחרתם ב-TABLES, נשמח להיפגש שוב סביב השולחן!\n\nTABLES | Culinary Workshops',
     businessName: 'TABLES',
     businessDetails: ''
   };

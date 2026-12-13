@@ -32,7 +32,8 @@ function toast(msg) {
 const LS = { url: 'tables.api', code: 'tables.code', data: 'tables.data', queue: 'tables.queue' };
 const COLS = ['workshops','settings','quotes','bookings','tasks','inquiries','ideas','equipment','marketing'];
 const DEFAULT_SETTINGS = { id: 'main', depositPct: 30, balanceDaysBefore: 3, freeCancelHours: 48, lateCancelFeePct: 50,
-  policyLegalNote: 'התנאים כפופים להוראות הדין ולזכויות הביטול הקבועות בחוק.', businessName: 'TABLES', businessDetails: '' };
+  policyLegalNote: 'התנאים כפופים להוראות הדין ולזכויות הביטול הקבועות בחוק.', businessName: 'TABLES', businessDetails: '',
+  followupDaysAfter: 1, followupMsg: 'היי, היה לנו כיף להתארח אצלכם אתמול! 🤍\n\nנשמח לשמוע איך הייתה החוויה שלכם בסדנה, מה אהבתם ואם יש משהו שהייתם מציעים לנו לשפר.\n\nתודה שבחרתם ב-TABLES, נשמח להיפגש שוב סביב השולחן!\n\nTABLES | Culinary Workshops' };
 
 let DB = loadLocal();
 let queue = JSON.parse(localStorage.getItem(LS.queue) || '[]');
@@ -49,6 +50,9 @@ function persist() {
 }
 const cfg = () => ({ url: localStorage.getItem(LS.url) || '', code: localStorage.getItem(LS.code) || '' });
 const S = () => Object.assign({}, DEFAULT_SETTINGS, DB.settings.find(s => s.id === 'main') || {});
+const waPhone = p => String(p || '').replace(/\D/g, '').replace(/^0/, '972');
+const waLink = (phone, text) => 'https://wa.me/' + waPhone(phone) + '?text=' + encodeURIComponent(text || '');
+const followupBtns = (b, cls) => `<a class="btn ${cls || 'sm'}" href="${esc(waLink(b.phone, S().followupMsg))}" target="_blank" rel="noopener">לשלוח בוואטסאפ${b.phone ? '' : ' (אין טלפון)'}</a><button class="btn ghost ${cls || 'sm'}" data-act="copyFollowup">העתקת ההודעה</button>`;
 
 async function api(action, payload, override) {
   const c = override || cfg();
@@ -267,7 +271,8 @@ route(/^\/home$/, () => {
   ${hero ? `<div class="card hero"><div class="small muted">${hero.date === t ? 'משימת היום' : 'משימה שהיה לה מועד ' + shortD(hero.date)}</div>
       <div class="row" style="margin-top:6px"><button class="chk" data-act="toggleTask" data-id="${hero.id}" aria-label="סימון כבוצע"></button>
       <div class="grow" style="font-size:19px;font-weight:700">${esc(hero.title)}</div></div>
-      ${hero.note ? `<div class="small muted" style="margin-top:6px">${esc(hero.note)}</div>` : ''}</div>`
+      ${hero.note ? `<div class="small muted" style="margin-top:6px">${esc(hero.note)}</div>` : ''}
+      ${hero.autoKey === 'followup' && byId('bookings', hero.bookingId) ? `<div class="actions" style="margin-bottom:0">${followupBtns(byId('bookings', hero.bookingId))}</div>` : ''}</div>`
     : `<div class="card"><div class="muted">אין משימות להיום.</div><div class="actions" style="margin-bottom:0"><a class="btn sm" href="#/tasks/new">+ משימה להיום</a></div></div>`}
   ${rest.length ? `<div class="card"><h3>עוד להיום ${overdue.length ? `<span class="pill warn">${overdue.length} באיחור</span>` : ''}</h3><ul class="list">${rest.map(taskLi).join('')}</ul></div>` : ''}
   ${dueMoney.length ? `<h2>תשלומים לגבייה</h2>${dueMoney.map(d => `<a class="card link" href="#/booking/${d.b.id}"><div class="row between"><div><b>${esc(d.b.clientName)}</b> · ${d.what}<div class="small muted">${esc(d.b.workshopName)} · ${shortD(d.b.eventDate)}</div></div><div style="font-weight:700">${money(d.amount)}</div></div></a>`).join('')}` : ''}
@@ -283,7 +288,8 @@ function taskLi(x) {
   const b = x.bookingId ? byId('bookings', x.bookingId) : null;
   return `<li class="${x.done ? 'done' : ''}"><button class="chk ${x.done ? 'on' : ''}" data-act="toggleTask" data-id="${x.id}" aria-label="סימון">${x.done ? '✓' : ''}</button>
    <div class="grow"><div class="t">${esc(x.title)}</div>
-   <div class="small muted">${x.auto ? '<span class="pill clay">אוטומטית</span> ' : ''}${b ? `<a href="#/booking/${b.id}">${esc(b.clientName)}</a> ` : ''}${x.note ? esc(x.note) : ''}</div></div>
+   <div class="small muted">${x.auto ? '<span class="pill clay">אוטומטית</span> ' : ''}${b ? `<a href="#/booking/${b.id}">${esc(b.clientName)}</a> ` : ''}${x.note ? esc(x.note) : ''}</div>
+   ${x.autoKey === 'followup' && b && !x.done ? `<div class="actions" style="margin:6px 0 0">${followupBtns(b)}</div>` : ''}</div>
    <a class="btn ghost sm" href="#/tasks/${x.id}" aria-label="עריכה">✎</a></li>`;
 }
 ACTS.toggleTask = d => { const x = byId('tasks', d.id); if (!x) return; x.done = !x.done; x.doneAt = x.done ? new Date().toISOString() : ''; save('tasks', x); rerender(); };
@@ -582,7 +588,7 @@ route(/^\/terms(?:\/([\w-]+))?$/, bid => {
   const b = bid ? byId('bookings', bid) : null;
   const o = b ? { name: b.clientName, order: b.quoteNumber, date: '' } : {};
   const msg = 'תנאי ההתקשרות ומדיניות הביטולים של TABLES: ' + termsUrl();
-  const wa = 'https://wa.me/' + (b && b.phone ? String(b.phone).replace(/\D/g, '').replace(/^0/, '972') : '') + '?text=' + encodeURIComponent(msg);
+  const wa = waLink(b && b.phone, msg);
   return `<div class="actions no-print">
     <button class="btn primary" onclick="window.print()">הדפסה / שמירה כ-PDF</button>
     <a class="btn" href="docs/TABLES_terms.docx" download="TABLES_terms.docx">קובץ Word</a>
@@ -626,7 +632,9 @@ function makeAutoTasks(b) {
   if (paid < num(b.total) && b.balanceDue) put('balance', `גביית יתרה ${money(num(b.total) - Math.max(paid, num(b.deposit)))} – ${b.clientName}`, b.balanceDue);
   const w = byId('workshops', b.workshopId);
   (w && w.prep || []).filter(p => p.text).forEach((p, i) => put('prep' + i, `${p.text} – ${b.clientName}`, addDays(b.eventDate, -num(p.daysBefore))));
+  if (b.eventDate && has(S().followupMsg)) put('followup', `הודעת תודה ומשוב – ${b.clientName}`, addDays(b.eventDate, num(S().followupDaysAfter) || 1), 'ההודעה מוכנה לשליחה בוואטסאפ');
 }
+ACTS.copyFollowup = async () => { const m = S().followupMsg; try { await navigator.clipboard.writeText(m); toast('ההודעה הועתקה'); } catch (e) { prompt('ההודעה:', m); } };
 function closeAutoTasks(b, keys, note) {
   DB.tasks.filter(t => t.bookingId === b.id && t.auto && !t.done && (!keys || keys.includes(t.autoKey))).forEach(t => {
     t.done = true; t.doneAt = new Date().toISOString(); if (note) t.note = note; save('tasks', t); });
@@ -670,7 +678,7 @@ route(/^\/booking\/([\w-]+)$/, id => {
     <dt>משתתפים</dt><dd>${esc(b.participants)}</dd><dt>כתובת</dt><dd>${show(b.address)}</dd>
     <dt>טלפון</dt><dd dir="ltr" style="text-align:right">${b.phone ? `<a href="tel:${esc(b.phone)}">${esc(b.phone)}</a>` : TBD}</dd>
     ${b.notes ? `<dt>הערות</dt><dd>${esc(b.notes)}</dd>` : ''}
-  </dl><div class="actions" style="margin-bottom:0"><a class="btn sm" href="#/booking/${b.id}/edit">עריכת פרטים</a><a class="btn sm" href="#/quote/${b.quoteId}">ההצעה</a><a class="btn sm" href="#/booking/${b.id}/print">אישור הזמנה</a><a class="btn sm" href="#/terms/${b.id}">תנאים לחתימה</a><a class="btn sm" href="#/booking/${b.id}/lists">רשימות להדפסה</a></div></div>
+  </dl><div class="actions" style="margin-bottom:0"><a class="btn sm" href="#/booking/${b.id}/edit">עריכת פרטים</a><a class="btn sm" href="#/quote/${b.quoteId}">ההצעה</a><a class="btn sm" href="#/booking/${b.id}/print">אישור הזמנה</a><a class="btn sm" href="#/terms/${b.id}">תנאים לחתימה</a><a class="btn sm" href="${esc(waLink(b.phone, S().followupMsg))}" target="_blank" rel="noopener">הודעת תודה</a><a class="btn sm" href="#/booking/${b.id}/lists">רשימות להדפסה</a></div></div>
 
   <h2>תשלומים</h2>
   <div class="card"><div class="calc">
@@ -946,7 +954,8 @@ route(/^\/settings$/, () => {
   const s = S();
   after(() => { $('#pForm').onsubmit = e => { e.preventDefault();
     const o = Object.assign({}, s, { depositPct: num(val('p_depositPct')), balanceDaysBefore: num(val('p_balanceDaysBefore')), freeCancelHours: num(val('p_freeCancelHours')),
-      lateCancelFeePct: num(val('p_lateCancelFeePct')), policyLegalNote: val('p_policyLegalNote'), businessName: val('p_businessName') || 'TABLES', businessDetails: val('p_businessDetails') });
+      lateCancelFeePct: num(val('p_lateCancelFeePct')), policyLegalNote: val('p_policyLegalNote'), businessName: val('p_businessName') || 'TABLES', businessDetails: val('p_businessDetails'),
+      followupMsg: val('p_followupMsg'), followupDaysAfter: num(val('p_followupDaysAfter')) || 1 });
     save('settings', o); toast('נשמר. הצעות והזמנות קיימות שומרות את המדיניות שהייתה בהן.'); rerender(); }; });
   return `<h1>מדיניות תשלומים וביטולים</h1><p class="sub">אחידה לכל הסדנאות. מופיעה בכל הצעת מחיר.</p>
   <form id="pForm" data-editing="1">
@@ -961,6 +970,9 @@ route(/^\/settings$/, () => {
   <div class="card"><h3>פרטי העסק בהצעת מחיר</h3>
     <label class="f"><span>שם העסק</span><input type="text" id="p_businessName" value="${esc(s.businessName)}"></label>
     <label class="f"><span>פרטי קשר בתחתית ההצעה</span><textarea id="p_businessDetails" style="min-height:60px" placeholder="טרם הוגדר">${esc(s.businessDetails)}</textarea></label></div>
+  <div class="card"><h3>הודעת תודה אחרי סדנה</h3><p class="small muted">נכנסת כמשימה אוטומטית לכל הזמנה, עם כפתור לשליחה בוואטסאפ.</p>
+    <label class="f"><span>כמה ימים אחרי הסדנה</span><input type="number" inputmode="numeric" id="p_followupDaysAfter" value="${esc(s.followupDaysAfter)}"></label>
+    <label class="f"><span>נוסח ההודעה</span><textarea id="p_followupMsg" style="min-height:170px">${esc(s.followupMsg)}</textarea></label></div>
   <button class="btn primary" type="submit">שמירה</button></form>`;
 });
 route(/^\/connection$/, () => `<h1>חיבור וסנכרון</h1>
