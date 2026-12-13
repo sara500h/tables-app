@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F7F4EF">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="TABLES">
+<title>TABLES</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;600;700&family=Cormorant+Garamond:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar no-print">
+  <a href="#/home" class="brand" aria-label="TABLES – דף הבית">TABLES</a>
+  <span id="sync" class="sync" aria-live="polite"></span>
+</header>
+<main id="app" class="app"></main>
+<nav class="tabbar no-print" id="tabbar" aria-label="ניווט ראשי">
+  <a href="#/home" data-tab="home"><span class="ti">⌂</span><span>בית</span></a>
+  <a href="#/tasks" data-tab="tasks"><span class="ti">✓</span><span>משימות</span></a>
+  <a href="#/quotes" data-tab="quotes"><span class="ti">₪</span><span>הצעות</span></a>
+  <a href="#/bookings" data-tab="bookings"><span class="ti">▦</span><span>הזמנות</span></a>
+  <a href="#/more" data-tab="more"><span class="ti">☰</span><span>עוד</span></a>
+</nav>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

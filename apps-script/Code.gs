@@ -1,0 +1,241 @@
+/**
+ * TABLES – חיבור בין האפליקציה לגיליון Google Sheets.
+ *
+ * הקוד הזה רץ בחשבון Google שלך, ושומר את כל הנתונים בגיליון שאליו הוא מחובר.
+ * כל קריאה וכל כתיבה דורשות את קוד הכניסה שהגדרת במאפייני הסקריפט (ACCESS_CODE).
+ * בלי קוד נכון, הסקריפט לא מחזיר שום נתון.
+ */
+
+var VERSION = 1;
+var COLLECTIONS = ['workshops', 'settings', 'quotes', 'bookings', 'tasks',
+                   'inquiries', 'ideas', 'equipment', 'marketing'];
+var SHEET_TITLES = {
+  workshops: 'workshops', settings: 'settings', quotes: 'quotes', bookings: 'bookings',
+  tasks: 'tasks', inquiries: 'inquiries', ideas: 'ideas', equipment: 'equipment', marketing: 'marketing'
+};
+var MAX_FAILS = 8;            // ניסיונות שגויים לפני נעילה זמנית
+var LOCK_SECONDS = 15 * 60;   // משך הנעילה
+
+function doGet(e) {
+  return json_({ ok: true, app: 'TABLES', version: VERSION, message: 'החיבור פעיל. הנתונים נפתחים רק עם קוד כניסה.' });
+}
+
+function doPost(e) {
+  var req;
+  try {
+    req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+  } catch (err) {
+    return json_({ ok: false, error: 'bad_request' });
+  }
+  var cache = CacheService.getScriptCache();
+  var fails = Number(cache.get('fails') || 0);
+  if (fails >= MAX_FAILS) return json_({ ok: false, error: 'locked' });
+
+  var code = PropertiesService.getScriptProperties().getProperty('ACCESS_CODE');
+  if (!code || String(code).length < 6) return json_({ ok: false, error: 'no_code_set' });
+  if (!safeEqual_(String(req.code || ''), String(code))) {
+    cache.put('fails', String(fails + 1), LOCK_SECONDS);
+    Utilities.sleep(800);
+    return json_({ ok: false, error: 'wrong_code' });
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    ensureSetup_();
+    switch (req.action) {
+      case 'ping':
+        return json_({ ok: true, version: VERSION });
+      case 'getAll':
+        var out = {};
+        COLLECTIONS.forEach(function (c) { out[c] = readAll_(c); });
+        return json_({ ok: true, data: out, serverTime: new Date().toISOString() });
+      case 'upsert':
+        checkCollection_(req.collection);
+        if (!req.item || !req.item.id) return json_({ ok: false, error: 'missing_id' });
+        var saved = upsert_(req.collection, req.item);
+        return json_({ ok: true, item: saved });
+      case 'remove':
+        checkCollection_(req.collection);
+        remove_(req.collection, String(req.id || ''));
+        return json_({ ok: true });
+      default:
+        return json_({ ok: false, error: 'unknown_action' });
+    }
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message || err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- helpers ---------- */
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function safeEqual_(a, b) {
+  var diff = a.length ^ b.length;
+  for (var i = 0; i < Math.max(a.length, b.length); i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+function checkCollection_(c) {
+  if (COLLECTIONS.indexOf(c) < 0) throw new Error('unknown_collection');
+}
+
+function ss_() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+function sheet_(c) {
+  var ss = ss_();
+  var sh = ss.getSheetByName(SHEET_TITLES[c]);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_TITLES[c]);
+    sh.getRange(1, 1, 1, 2).setValues([['id', 'updatedAt']]);
+    sh.setFrozenRows(1);
+    sh.getRange('A:ZZ').setNumberFormat('@'); // הכל כטקסט, כדי שתאריכים ומספרי טלפון לא ישתנו
+    sh.setRightToLeft(true);
+  }
+  return sh;
+}
+
+function headers_(sh) {
+  var lastCol = Math.max(sh.getLastColumn(), 1);
+  return sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+}
+
+function encode_(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object') return JSON.stringify(v);
+  var s = String(v);
+  if (/^[=+\-@]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s; // לא לאפשר נוסחאות
+  return s;
+}
+
+function decode_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  if (typeof v !== 'string') return v;
+  var s = v;
+  if (s === '') return '';
+  if (s === 'true') return true;
+  if (s === 'false') return false;
+  if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(s) && s.length < 16) return Number(s);
+  var f = s.charAt(0);
+  if (f === '{' || f === '[') {
+    try { return JSON.parse(s); } catch (e) { return s; }
+  }
+  return s;
+}
+
+function readAll_(c) {
+  var sh = sheet_(c);
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+  var head = headers_(sh);
+  var rows = sh.getRange(2, 1, last - 1, head.length).getValues();
+  var out = [];
+  rows.forEach(function (r) {
+    if (!r[0]) return;
+    var o = {};
+    head.forEach(function (h, i) { if (h) o[h] = decode_(r[i]); });
+    out.push(o);
+  });
+  return out;
+}
+
+function upsert_(c, item) {
+  var sh = sheet_(c);
+  item.updatedAt = new Date().toISOString();
+  var head = headers_(sh);
+  Object.keys(item).forEach(function (k) {
+    if (head.indexOf(k) < 0) {
+      head.push(k);
+      sh.getRange(1, head.length).setValue(k);
+    }
+  });
+  var row = head.map(function (h) { return encode_(item[h]); });
+  var idx = findRow_(sh, String(item.id));
+  if (idx > 0) {
+    sh.getRange(idx, 1, 1, head.length).setNumberFormat('@').setValues([row]);
+  } else {
+    sh.getRange(sh.getLastRow() + 1, 1, 1, head.length).setNumberFormat('@').setValues([row]);
+  }
+  return item;
+}
+
+function remove_(c, id) {
+  var sh = sheet_(c);
+  var idx = findRow_(sh, id);
+  if (idx > 0) sh.deleteRow(idx);
+}
+
+function findRow_(sh, id) {
+  var last = sh.getLastRow();
+  if (last < 2) return -1;
+  var ids = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === id) return i + 2;
+  return -1;
+}
+
+/* ---------- הקמה ראשונה ונתוני פתיחה ---------- */
+
+function ensureSetup_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('SEEDED') === '1') return;
+  COLLECTIONS.forEach(sheet_);
+  var def = ss_().getSheetByName('Sheet1') || ss_().getSheetByName('גיליון1');
+  if (def && def.getLastRow() === 0 && ss_().getSheets().length > 1) ss_().deleteSheet(def);
+  if (readAll_('workshops').length === 0) seedWorkshops_().forEach(function (w) { upsert_('workshops', w); });
+  if (readAll_('settings').length === 0) upsert_('settings', seedSettings_());
+  props.setProperty('SEEDED', '1');
+}
+
+function seedWorkshops_() {
+  var base = {
+    image: '', description: '', audience: '', duration: '', content: [],
+    addons: [], costPerParticipant: '', fixedCost: '', ingredients: [], equipment: [],
+    venueRequirements: [], prep: [], quoteTemplate: '', active: true
+  };
+  function make(id, name, order, prices, extra) {
+    var w = JSON.parse(JSON.stringify(base));
+    w.id = id; w.name = name; w.order = order; w.prices = prices;
+    for (var k in extra) w[k] = extra[k];
+    return w;
+  }
+  return [
+    make('w_pizza', 'סדנת פיצה בטאבון', 1, { t10: 2800, t20: 4000, t30: 5800 }, {}),
+    make('w_pizza_plus', 'סדנת פיצה ואירוח איטלקי מורחב', 2, { t10: 3800, t20: 5600, t30: 7800 }, {}),
+    make('w_bento', 'סדנת עוגות בנטו', 3, { t10: 1500, t20: 2500, t30: 3500 }, {
+      duration: '90–120 דקות (משוער)',
+      content: [
+        'עוגת בנטו אישית לכל משתתף.',
+        'קרמים בצבעים שונים.',
+        'שקיות זילוף וצנטרים.',
+        'מגוון קישוטים ותוספות.',
+        'הדרכה מקצועית בטכניקות זילוף ועיצוב.',
+        'שימוש בציוד מקצועי.',
+        'קופסת אריזה אישית.',
+        'הקמה וסידור עמדות העבודה.'
+      ],
+      contentNote: 'טיוטה ראשונית'
+    })
+  ];
+}
+
+function seedSettings_() {
+  return {
+    id: 'main',
+    depositPct: 30,
+    balanceDaysBefore: 3,
+    freeCancelHours: 48,
+    lateCancelFeePct: 50,
+    policyLegalNote: 'התנאים כפופים להוראות הדין ולזכויות הביטול הקבועות בחוק.',
+    businessName: 'TABLES',
+    businessDetails: ''
+  };
+}
