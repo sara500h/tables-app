@@ -211,7 +211,7 @@ document.addEventListener('click', e => {
 function viewLogin(msg) {
   const c = cfg();
   return `<div class="login">
-    <span class="brand">TABLES</span>
+    <img class="logo" src="brand/logo.png" alt="TABLES – חוויה קולינרית">
     <p class="sub" style="text-align:center;margin:0 0 20px">כניסה לניהול העסק</p>
     <form class="card" id="loginForm" data-editing="1">
       <label class="f"><span>כתובת החיבור לגיליון</span>
@@ -508,24 +508,72 @@ ACTS.qApprove = () => {
   location.hash = '#/booking/' + b.id; toast('נפתחה הזמנה ונוצרו משימות גבייה');
 };
 
+/* ================= מסמכים על דף הלוגו ================= */
+const LH_FOOTER = 'TABLES  |  חוויה קולינרית';
+function letterhead(back, title, meta, body, warn) {
+  return `<div class="actions no-print"><button class="btn primary" onclick="window.print()">הדפסה / שמירה כ-PDF</button><a class="btn" href="${back}">חזרה</a></div>
+  ${warn ? `<div class="note no-print">${warn}</div>` : ''}
+  <table class="lh"><thead><tr><td><div class="lh-head"><img src="brand/logo.png" alt="TABLES – חוויה קולינרית"></div></td></tr></thead>
+  <tfoot><tr><td><div class="lh-foot">${esc(LH_FOOTER)}</div></td></tr></tfoot>
+  <tbody><tr><td><div class="doc"><div class="dtitle">${title}</div>${meta ? `<div class="dmeta">${meta}</div>` : '<div style="height:12px"></div>'}${body}
+  ${has(S().businessDetails) ? `<p class="small muted" style="margin-top:22px;white-space:pre-line">${esc(S().businessDetails)}</p>` : ''}</div></td></tr></tbody></table>`;
+}
+// במסמך ללקוח מציגים רק שדות שהוגדרו
+const kvDoc = rows => `<dl class="kv">${rows.filter(r => has(r[1])).map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>`;
+const when = x => x.eventDate ? fmtD(x.eventDate) + (x.eventTime ? ' · ' + esc(x.eventTime) : '') : '';
+const policyDoc = p => `<h2>תשלומים וביטולים</h2><ul class="bul policy">${policyLines(p).map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
+
 route(/^\/quote\/([\w-]+)\/print$/, id => {
   const q = byId('quotes', id); if (!q) return '<div class="empty">ההצעה לא נמצאה.</div>';
-  const c = quoteCalc(q), s = S(), p = q.policy || policySnapshot();
-  return `<div class="actions no-print"><button class="btn primary" onclick="window.print()">הדפסה / שמירה כ-PDF</button><a class="btn" href="#/quote/${q.id}">חזרה</a></div>
-  ${q.status === 'draft' ? '<div class="note no-print">זו טיוטה. כדאי לסמן כנשלחה אחרי השליחה ללקוח, כדי לנעול את המחירים.</div>' : ''}
-  <div class="qdoc">
-    <div class="qbrand">${esc(s.businessName || 'TABLES')}</div><div class="qline"></div>
-    <div class="row between small muted"><span>הצעת מחיר #${esc(q.number)}</span><span>${shortD((q.sentAt || q.createdAt || '').slice(0, 10))}</span></div>
-    <h2>${esc(q.workshopName)}</h2>
-    <dl class="kv"><dt>עבור</dt><dd>${show(q.clientName)}</dd><dt>מועד</dt><dd>${q.eventDate ? fmtD(q.eventDate) + (q.eventTime ? ' · ' + esc(q.eventTime) : '') : TBD}</dd>
-      <dt>משתתפים</dt><dd>${show(q.participants)}</dd><dt>מקום</dt><dd>${show(q.address)}</dd>${has(q.duration) ? `<dt>משך</dt><dd>${esc(q.duration)}</dd>` : ''}</dl>
+  return letterhead('#/quote/' + q.id, 'הצעת מחיר', `<span>מס׳ ${esc(q.number)}</span><span>${shortD((q.sentAt || q.createdAt || '').slice(0, 10))}</span>`,
+    `<h2>${esc(q.workshopName)}</h2>
+    ${kvDoc([['עבור', esc(q.clientName)], ['מועד', when(q)], ['משתתפים', esc(q.participants)], ['מקום', esc(q.address)], ['משך', esc(q.duration)]])}
     ${has(q.quoteTemplate) ? `<p style="white-space:pre-line">${esc(q.quoteTemplate)}</p>` : ''}
     ${has(q.content) ? `<h2>מה כולל</h2><ul class="bul">${q.content.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <h2>פירוט מחיר</h2>${calcBox(q)}
     <p class="small muted">המחיר הוא לקבוצה ולא למשתתף.</p>
-    <h2>תשלומים וביטולים</h2><ul class="bul policy">${policyLines(p).map(l => `<li>${esc(l)}</li>`).join('')}</ul>
-    ${has(s.businessDetails) ? `<p class="small muted" style="margin-top:22px;white-space:pre-line">${esc(s.businessDetails)}</p>` : ''}
-  </div>`;
+    ${policyDoc(q.policy || policySnapshot())}`,
+    q.status === 'draft' ? 'זו טיוטה. כדאי לסמן כנשלחה אחרי השליחה ללקוח, כדי לנעול את המחירים.' : '');
+});
+route(/^\/workshop\/([\w-]+)\/print$/, id => {
+  const w = byId('workshops', id); if (!w) return '<div class="empty">הסדנה לא נמצאה.</div>';
+  const prices = TIERS.filter(t => has((w.prices || {})[t.k]));
+  const addons = (w.addons || []).filter(a => a.name);
+  return letterhead('#/workshop/' + w.id, esc(w.name), '',
+    `${w.image ? `<img src="${esc(w.image)}" alt="" style="width:100%;max-height:300px;object-fit:cover;border-radius:10px;margin-bottom:12px">` : ''}
+    ${has(w.description) ? `<p style="white-space:pre-line">${esc(w.description)}</p>` : ''}
+    ${kvDoc([['קהל יעד', esc(w.audience)], ['משך', esc(w.duration)]])}
+    ${has((w.content || []).filter(Boolean)) ? `<h2>מה כולל</h2><ul class="bul">${w.content.filter(Boolean).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${prices.length ? `<h2>מחירון</h2><table class="tbl">${prices.map(t => `<tr><td>${t.label}</td><td class="num">${money(w.prices[t.k])}</td></tr>`).join('')}<tr><td>מעל 30 משתתפים</td><td class="num">הצעה מותאמת</td></tr></table><p class="small muted">המחיר הוא לקבוצה ולא למשתתף.</p>` : ''}
+    ${addons.length ? `<h2>תוספות בתשלום</h2><table class="tbl">${addons.map(a => `<tr><td>${esc(a.name)}</td><td class="num">${has(a.price) ? money(a.price) : ''}</td></tr>`).join('')}</table>` : ''}
+    ${has((w.venueRequirements || []).filter(Boolean)) ? `<h2>מה צריך במקום האירוע</h2><ul class="bul">${w.venueRequirements.filter(Boolean).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${policyDoc(S())}`);
+});
+route(/^\/booking\/([\w-]+)\/print$/, id => {
+  const b = byId('bookings', id); if (!b) return '<div class="empty">ההזמנה לא נמצאה.</div>';
+  const paid = paidOf(b), p = b.policy || policySnapshot(), st = bookingStatus(b);
+  return letterhead('#/booking/' + b.id, 'אישור הזמנה', `<span>הזמנה לפי הצעה ${esc(b.quoteNumber)}</span><span>${shortD(today())}</span>`,
+    `<h2>${esc(b.workshopName)}</h2>
+    ${kvDoc([['עבור', esc(b.clientName)], ['מועד', when(b)], ['משתתפים', esc(b.participants)], ['מקום', esc(b.address)]])}
+    <h2>תשלום</h2><div class="calc">
+      <div class="l"><span>סכום ההזמנה</span><span>${money(b.total)}</span></div>
+      <div class="l"><span>מקדמה ${num(p.depositPct)}%</span><span>${money(b.deposit)}</span></div>
+      <div class="l"><span>התקבל עד היום</span><span>${money(paid)}</span></div>
+      <div class="l tot"><span>יתרה לתשלום${b.balanceDue && paid < num(b.total) ? ' עד ' + shortD(b.balanceDue) : ''}</span><span>${money(Math.max(num(b.total) - paid, 0))}</span></div></div>
+    <p class="small">${st.k === 'pending' ? 'התאריך ישוריין לאחר קבלת המקדמה.' : 'התאריך משוריין עבורכם.'}</p>
+    ${policyDoc(p)}`,
+    b.status === 'cancelled' ? 'ההזמנה הזו בוטלה.' : '');
+});
+route(/^\/booking\/([\w-]+)\/lists$/, id => {
+  const b = byId('bookings', id); if (!b) return '<div class="empty">ההזמנה לא נמצאה.</div>';
+  const w = byId('workshops', b.workshopId);
+  const prep = (w && w.prep || []).filter(x => x.text);
+  return letterhead('#/booking/' + b.id, 'רשימות לאירוע', `<span>${esc(b.clientName)} · ${esc(b.participants)} משתתפים</span><span>${shortD(b.eventDate)}</span>`,
+    `<h2>${esc(b.workshopName)}</h2>
+    <h2>רשימת קניות</h2>${scaledList(w && w.ingredients, b.participants, 'מצרך')}
+    <h2>ציוד והעמסה</h2>${scaledList(w && w.equipment, b.participants, 'פריט')}
+    <h2>דרישות ממקום האירוע</h2>${listOrTbd(w && w.venueRequirements)}
+    <h2>הכנות מוקדמות</h2>${prep.length ? `<table class="tbl">${prep.map(x => `<tr><td>${esc(x.text)}</td><td class="num">${shortD(addDays(b.eventDate, -num(x.daysBefore)))}</td></tr>`).join('')}</table>` : TBD}`);
 });
 
 /* ================= הזמנות ותשלומים ================= */
@@ -598,7 +646,7 @@ route(/^\/booking\/([\w-]+)$/, id => {
     <dt>משתתפים</dt><dd>${esc(b.participants)}</dd><dt>כתובת</dt><dd>${show(b.address)}</dd>
     <dt>טלפון</dt><dd dir="ltr" style="text-align:right">${b.phone ? `<a href="tel:${esc(b.phone)}">${esc(b.phone)}</a>` : TBD}</dd>
     ${b.notes ? `<dt>הערות</dt><dd>${esc(b.notes)}</dd>` : ''}
-  </dl><div class="actions" style="margin-bottom:0"><a class="btn sm" href="#/booking/${b.id}/edit">עריכת פרטים</a><a class="btn sm" href="#/quote/${b.quoteId}">ההצעה</a></div></div>
+  </dl><div class="actions" style="margin-bottom:0"><a class="btn sm" href="#/booking/${b.id}/edit">עריכת פרטים</a><a class="btn sm" href="#/quote/${b.quoteId}">ההצעה</a><a class="btn sm" href="#/booking/${b.id}/print">אישור הזמנה</a><a class="btn sm" href="#/booking/${b.id}/lists">רשימות להדפסה</a></div></div>
 
   <h2>תשלומים</h2>
   <div class="card"><div class="calc">
@@ -721,8 +769,8 @@ route(/^\/workshop\/([\w-]+)$/, id => {
   const sec = (title, body, open) => `<details class="sec" ${open ? 'open' : ''}><summary>${title}</summary><div class="in">${body}</div></details>`;
   const prof = TIERS.map(t => { const price = (w.prices || {})[t.k]; const cost = costEstimate(w, t.max);
     return `<tr><td>${t.label.replace(' משתתפים', '')}</td><td class="num">${has(price) ? money(price) : '—'}</td><td class="num">${cost === null ? '<span class="tbd">טרם הוגדר</span>' : money(cost)}</td><td class="num">${cost === null || !has(price) ? '—' : money2(num(price) - cost)}</td></tr>`; }).join('');
-  return `<div class="row between"><h1>${esc(w.name)}</h1><a class="btn sm" href="#/workshop/${w.id}/edit">עריכה</a></div>
-  ${w.image ? `<img class="ws-img" src="${esc(w.image)}" alt="">` : `<div class="ws-img">TABLES</div>`}
+  return `<div class="row between"><h1>${esc(w.name)}</h1><div class="row"><a class="btn sm" href="#/workshop/${w.id}/print">דף סדנה</a><a class="btn sm" href="#/workshop/${w.id}/edit">עריכה</a></div></div>
+  ${w.image ? `<img class="ws-img" src="${esc(w.image)}" alt="">` : `<div class="ws-img"><img src="brand/logo-sm.webp" alt="" style="width:60%;height:auto"></div>`}
   <div class="card"><dl class="kv"><dt>תיאור</dt><dd>${show(w.description)}</dd><dt>קהל יעד</dt><dd>${show(w.audience)}</dd><dt>משך</dt><dd>${show(w.duration)}</dd></dl></div>
   ${sec('מחירון לפי כמות משתתפים', `<table class="tbl">${TIERS.map(t => `<tr><td>${t.label}</td><td class="num">${has((w.prices || {})[t.k]) ? money(w.prices[t.k]) : TBD}</td></tr>`).join('')}<tr><td>מעל 30</td><td class="num">הצעה מותאמת</td></tr></table><p class="small muted">מחיר לקבוצה.</p>`, true)}
   ${sec('תכולת הסדנה' + (w.contentNote ? ` <span class="pill clay">${esc(w.contentNote)}</span>` : ''), listOrTbd(w.content))}

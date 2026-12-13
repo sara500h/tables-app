@@ -1,6 +1,7 @@
-const CACHE = 'tables-v1';
+const CACHE = 'tables-v2';
 const SHELL = ['./', './index.html', './app.js', './styles.css', './manifest.webmanifest',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
+  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
+  './brand/logo.png', './brand/logo-sm.webp'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
