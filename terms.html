@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>TABLES – תנאי התקשרות ומדיניות ביטולים</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="app" style="padding-bottom:28px">
+  <div class="actions no-print">
+    <button class="btn primary" onclick="window.print()">הדפסה / שמירה כ-PDF</button>
+    <a class="btn" href="docs/TABLES_terms.docx" download="TABLES_terms.docx">הורדת קובץ Word</a>
+  </div>
+  <table class="lh"><thead><tr><td><div class="lh-head"><img src="brand/logo.png" alt="TABLES – חוויה קולינרית"></div></td></tr></thead>
+  <tfoot><tr><td><div class="lh-foot">TABLES  |  חוויה קולינרית</div></td></tr></tfoot>
+  <tbody><tr><td id="terms"></td></tr></tbody></table>
+</main>
+<script src="terms.js"></script>
+<script>document.getElementById('terms').innerHTML = window.renderTablesTerms();</script>
+</body>
+</html>

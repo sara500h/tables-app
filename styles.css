@@ -130,3 +130,13 @@ details.sec>.in{padding:0 16px 14px}
   .doc .calc{background:#F7F5EE;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .doc h2,.doc .calc,.doc table{break-inside:avoid}
 }
+/* מסמך תנאים לחתימה */
+.terms p{margin:0 0 6px;line-height:1.6}
+.terms .tintro{text-align:center;color:var(--muted);margin-bottom:10px}
+.terms h2{margin-top:14px}
+.sigs{margin-top:26px}
+.sigrow{display:flex;flex-wrap:wrap;gap:14px 28px;margin-bottom:22px}
+.sig{display:flex;align-items:flex-end;gap:6px;flex:1;min-width:200px}
+.sig .sl{white-space:nowrap;font-weight:600}
+.sig .sv{flex:1;border-bottom:1px solid #8A8678;min-height:22px;padding:0 4px}
+@media print{.terms h2{break-after:avoid}.sigs{break-inside:avoid}}

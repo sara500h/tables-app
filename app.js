@@ -576,6 +576,30 @@ route(/^\/booking\/([\w-]+)\/lists$/, id => {
     <h2>הכנות מוקדמות</h2>${prep.length ? `<table class="tbl">${prep.map(x => `<tr><td>${esc(x.text)}</td><td class="num">${shortD(addDays(b.eventDate, -num(x.daysBefore)))}</td></tr>`).join('')}</table>` : TBD}`);
 });
 
+/* ================= מסמך תנאים לחתימה ================= */
+const termsUrl = () => new URL('terms.html', location.href.split('#')[0]).href;
+route(/^\/terms(?:\/([\w-]+))?$/, bid => {
+  const b = bid ? byId('bookings', bid) : null;
+  const o = b ? { name: b.clientName, order: b.quoteNumber, date: '' } : {};
+  const msg = 'תנאי ההתקשרות ומדיניות הביטולים של TABLES: ' + termsUrl();
+  const wa = 'https://wa.me/' + (b && b.phone ? String(b.phone).replace(/\D/g, '').replace(/^0/, '972') : '') + '?text=' + encodeURIComponent(msg);
+  return `<div class="actions no-print">
+    <button class="btn primary" onclick="window.print()">הדפסה / שמירה כ-PDF</button>
+    <a class="btn" href="docs/TABLES_terms.docx" download="TABLES_terms.docx">קובץ Word</a>
+    <button class="btn" data-act="shareTerms">שיתוף קישור</button>
+    <a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">וואטסאפ${b && b.phone ? ' ל' + esc(b.clientName) : ''}</a>
+    ${b ? `<a class="btn ghost" href="#/booking/${b.id}">חזרה</a>` : ''}</div>
+  ${b ? '' : '<p class="small muted no-print">בהדפסה מתוך הזמנה, שם המזמין ומספר ההזמנה ממולאים מראש. הקישור ששולחים ללקוח פותח את המסמך בלי פרטים ובלי צורך בקוד כניסה.</p>'}
+  <table class="lh"><thead><tr><td><div class="lh-head"><img src="brand/logo.png" alt="TABLES – חוויה קולינרית"></div></td></tr></thead>
+  <tfoot><tr><td><div class="lh-foot">${esc(LH_FOOTER)}</div></td></tr></tfoot>
+  <tbody><tr><td>${window.renderTablesTerms(o)}</td></tr></tbody></table>`;
+});
+ACTS.shareTerms = async () => {
+  const url = termsUrl();
+  try { if (navigator.share) { await navigator.share({ title: 'TABLES – תנאי התקשרות', url }); return; } } catch (e) { return; }
+  try { await navigator.clipboard.writeText(url); toast('הקישור הועתק'); } catch (e) { prompt('הקישור למסמך:', url); }
+};
+
 /* ================= הזמנות ותשלומים ================= */
 function createBooking(q) {
   const c = quoteCalc(q);
@@ -646,7 +670,7 @@ route(/^\/booking\/([\w-]+)$/, id => {
     <dt>משתתפים</dt><dd>${esc(b.participants)}</dd><dt>כתובת</dt><dd>${show(b.address)}</dd>
     <dt>טלפון</dt><dd dir="ltr" style="text-align:right">${b.phone ? `<a href="tel:${esc(b.phone)}">${esc(b.phone)}</a>` : TBD}</dd>
     ${b.notes ? `<dt>הערות</dt><dd>${esc(b.notes)}</dd>` : ''}
-  </dl><div class="actions" style="margin-bottom:0"><a class="btn sm" href="#/booking/${b.id}/edit">עריכת פרטים</a><a class="btn sm" href="#/quote/${b.quoteId}">ההצעה</a><a class="btn sm" href="#/booking/${b.id}/print">אישור הזמנה</a><a class="btn sm" href="#/booking/${b.id}/lists">רשימות להדפסה</a></div></div>
+  </dl><div class="actions" style="margin-bottom:0"><a class="btn sm" href="#/booking/${b.id}/edit">עריכת פרטים</a><a class="btn sm" href="#/quote/${b.quoteId}">ההצעה</a><a class="btn sm" href="#/booking/${b.id}/print">אישור הזמנה</a><a class="btn sm" href="#/terms/${b.id}">תנאים לחתימה</a><a class="btn sm" href="#/booking/${b.id}/lists">רשימות להדפסה</a></div></div>
 
   <h2>תשלומים</h2>
   <div class="card"><div class="calc">
@@ -841,6 +865,7 @@ route(/^\/more$/, () => {
     <a href="#/marketing">לוח שיווק שבועי <span class="muted">‹</span></a>
     <a href="#/ideas">בנק רעיונות <span class="muted">${DB.ideas.length}</span></a>
     <a href="#/equipment">רשימת ציוד <span class="muted">${DB.equipment.length} פריטים</span></a>
+    <a href="#/terms">מסמך תנאים לחתימה <span class="muted">לשליחה ללקוח</span></a>
     <a href="#/settings">מדיניות תשלומים וביטולים <span class="muted">‹</span></a>
     <a href="#/connection">חיבור וסנכרון <span class="muted">${queue.length ? queue.length + ' ממתינים' : 'מסונכרן'}</span></a>
   </div>`;
