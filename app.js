@@ -577,7 +577,7 @@ route(/^\/booking\/([\w-]+)\/lists$/, id => {
   return letterhead('#/booking/' + b.id, 'רשימות לאירוע', `<span>${esc(b.clientName)} · ${esc(b.participants)} משתתפים</span><span>${shortD(b.eventDate)}</span>`,
     `<h2>${esc(b.workshopName)}</h2>
     <h2>רשימת קניות</h2>${scaledList(w && w.ingredients, b.participants, 'מצרך')}
-    <h2>ציוד והעמסה</h2>${scaledList(w && w.equipment, b.participants, 'פריט')}
+    <h2>ציוד והעמסה</h2>${eqForWorkshop(w, b.participants)}
     <h2>דרישות ממקום האירוע</h2>${listOrTbd(w && w.venueRequirements)}
     <h2>הכנות מוקדמות</h2>${prep.length ? `<table class="tbl">${prep.map(x => `<tr><td>${esc(x.text)}</td><td class="num">${shortD(addDays(b.eventDate, -num(x.daysBefore)))}</td></tr>`).join('')}</table>` : TBD}`);
 });
@@ -699,7 +699,7 @@ route(/^\/booking\/([\w-]+)$/, id => {
 
   <h2>הכנות לאירוע</h2>
   <details class="sec"><summary>רשימת קניות</summary><div class="in">${scaledList(w && w.ingredients, b.participants, 'מצרך')}</div></details>
-  <details class="sec"><summary>ציוד והעמסה</summary><div class="in">${scaledList(w && w.equipment, b.participants, 'פריט')}</div></details>
+  <details class="sec"><summary>ציוד והעמסה</summary><div class="in">${eqForWorkshop(w, b.participants)}</div></details>
   <details class="sec"><summary>דרישות ממקום האירוע</summary><div class="in">${listOrTbd(w && w.venueRequirements)}</div></details>
   <details class="sec"><summary>רווחיות משוערת</summary><div class="in">${cost === null ? `<p>${TBD}: עלות חומרי הגלם של הסדנה עוד לא הוזנה בקטלוג.</p>` :
     `<div class="calc"><div class="l"><span>הכנסה (בלי נסיעה)</span><span>${money(num(b.total) - num(b.travel))}</span></div><div class="l neg"><span>עלות משוערת</span><span>−${money(cost)}</span></div><div class="l tot"><span>רווח משוער</span><span>${money2(num(b.total) - num(b.travel) - cost)}</span></div></div><p class="small muted">הערכה לפי העלויות שבקטלוג היום.</p>`}</div></details>
@@ -809,7 +809,7 @@ route(/^\/workshop\/([\w-]+)$/, id => {
   ${sec('תוספות אפשריות בתשלום', rowsTable(w.addons, WS_LISTS.addons.cols))}
   ${sec('עלויות חומרי גלם', `<dl class="kv"><dt>למשתתף</dt><dd>${has(w.costPerParticipant) ? money(w.costPerParticipant) : TBD}</dd><dt>קבועות לאירוע</dt><dd>${has(w.fixedCost) ? money(w.fixedCost) : TBD}</dd></dl>`)}
   ${sec('רשימת מצרכים וכמויות', rowsTable(w.ingredients, WS_LISTS.ingredients.cols))}
-  ${sec('רשימת ציוד והעמסה', rowsTable(w.equipment, WS_LISTS.equipment.cols))}
+  ${sec('רשימת ציוד והעמסה', eqChecklist(eqFor(w.id)) + `<p class="small muted">הרשימה מגיעה מ<a href="#/equipment">רשימת הציוד</a>.</p>` + ((w.equipment || []).filter(r => r.item).length ? '<h3 class="eqg">ציוד נוסף לסדנה</h3>' + rowsTable(w.equipment, WS_LISTS.equipment.cols) : ''))}
   ${sec('דרישות ממקום האירוע', listOrTbd(w.venueRequirements))}
   ${sec('רשימת הכנות מוקדמות', rowsTable(w.prep, WS_LISTS.prep.cols))}
   ${sec('תבנית הצעת מחיר', has(w.quoteTemplate) ? `<p style="white-space:pre-line;margin:0">${esc(w.quoteTemplate)}</p>` : TBD)}
@@ -852,7 +852,7 @@ route(/^\/workshop\/([\w-]+)\/edit$/, id => {
     <label class="f"><span>עלות למשתתף (₪)</span><input type="number" inputmode="decimal" id="w_costPerParticipant" value="${esc(W.costPerParticipant)}"></label>
     <label class="f"><span>עלויות קבועות לאירוע (₪)</span><input type="number" inputmode="decimal" id="w_fixedCost" value="${esc(W.fixedCost)}"></label></div></div>
   <div class="card"><h3>רשימת מצרכים וכמויות</h3>${rowsEd('ingredients')}</div>
-  <div class="card"><h3>רשימת ציוד והעמסה</h3>${rowsEd('equipment')}</div>
+  <div class="card"><h3>ציוד נוסף לסדנה</h3><p class="small muted">הציוד הקבוע של הסדנה מנוהל ב<a href="#/equipment">רשימת הציוד</a>. כאן מוסיפים רק ציוד שתלוי בכמות המשתתפים.</p>${rowsEd('equipment')}</div>
   <div class="card"><h3>דרישות ממקום האירוע</h3>${textEd('venueRequirements')}</div>
   <div class="card"><h3>רשימת הכנות מוקדמות</h3><p class="small muted" style="margin-top:0">כל הכנה הופכת למשימה אוטומטית בכל הזמנה, לפי מספר הימים לפני האירוע.</p>${rowsEd('prep')}</div>
   <div class="card"><h3>תבנית הצעת מחיר</h3><textarea id="w_quoteTemplate" placeholder="פסקת פתיחה שתופיע בהצעת המחיר">${esc(W.quoteTemplate)}</textarea></div>
@@ -927,7 +927,63 @@ function simpleList(c, title, fields, empty) {
     <button class="btn ghost sm" data-act="del" data-c="${c}" data-id="${o.id}" aria-label="מחיקה">✕</button></li>`).join('')}</ul></div>` : `<div class="card empty">${empty}</div>`}`;
 }
 route(/^\/ideas$/, () => simpleList('ideas', 'בנק רעיונות', [['text', 'רעיון', 'area'], ['category', 'נושא (סדנה, שיווק, מוצר…)']], 'עוד אין רעיונות.'));
-route(/^\/equipment$/, () => simpleList('equipment', 'רשימת ציוד', [['item', 'פריט'], ['qty', 'כמות', 'number'], ['location', 'איפה נמצא'], ['note', 'הערה']], 'עוד אין ציוד ברשימה.'));
+
+/* ================= רשימת ציוד ================= */
+const eqScope = e => String(e.scope || 'all').trim() || 'all';
+const eqFor = wid => DB.equipment.filter(e => e.item && (eqScope(e) === 'all' || eqScope(e).split(/\s+/).includes(wid)));
+const eqScopeLabel = e => eqScope(e) === 'all' ? 'כל הסדנאות' : eqScope(e).split(/\s+/).map(id => (byId('workshops', id) || {}).name || id).join(', ');
+function eqGroups(items) {
+  const g = new Map();
+  items.slice().sort((a, b) => num(a.sort) - num(b.sort)).forEach(e => { const k = e.group || 'כללי'; if (!g.has(k)) g.set(k, []); g.get(k).push(e); });
+  return [...g.entries()];
+}
+const eqQty = e => [has(e.qty) ? esc(e.qty) : '', e.note ? esc(e.note) : ''].filter(Boolean).join(' · ');
+function eqChecklist(items) {
+  if (!items.length) return TBD;
+  return eqGroups(items).map(([g, list]) => `<h3 class="eqg">${esc(g)}</h3><ul class="checks">${list.map(e =>
+    `<li><span class="box"></span><span class="grow">${esc(e.item)}</span><span class="small muted">${eqQty(e)}</span></li>`).join('')}</ul>`).join('');
+}
+function eqForWorkshop(w, n) {
+  const extra = (w && w.equipment || []).filter(r => r.item);
+  return eqChecklist(w ? eqFor(w.id) : []) + (extra.length ? `<h3 class="eqg">ציוד נוסף לסדנה</h3>${scaledList(extra, n, 'פריט')}` : '');
+}
+route(/^\/equipment$/, () => {
+  const groups = eqGroups(DB.equipment.filter(e => e.item));
+  return `<div class="row between"><h1>רשימת ציוד</h1><div class="row"><a class="btn sm" href="#/equipment/print">הדפסה</a><a class="btn sm primary" href="#/equipment/new">+ פריט</a></div></div>
+  <p class="sub">כל הזמנה מקבלת אוטומטית את הציוד של הסדנה שלה, ברשימות להדפסה.</p>
+  ${groups.length ? groups.map(([g, list]) => `<div class="card"><h3>${esc(g)} <span class="small muted">${esc(eqScopeLabel(list[0]))}</span></h3><ul class="list">${list.map(e =>
+    `<li><div class="grow"><b>${esc(e.item)}</b>${eqQty(e) || e.location ? `<div class="small muted">${[eqQty(e), e.location ? 'נמצא ב: ' + esc(e.location) : ''].filter(Boolean).join(' · ')}</div>` : ''}</div>
+    <a class="btn ghost sm" href="#/equipment/${e.id}" aria-label="עריכה">✎</a></li>`).join('')}</ul></div>`).join('') : '<div class="card empty">עוד אין ציוד ברשימה.</div>'}`;
+});
+route(/^\/equipment\/print$/, () => letterhead('#/equipment', 'רשימת ציוד לסדנאות', '',
+  eqGroups(DB.equipment.filter(e => e.item)).map(([g, list]) => `<h3 class="eqg">${esc(g)} <span class="small muted">${esc(eqScopeLabel(list[0]))}</span></h3><ul class="checks">${list.map(e =>
+    `<li><span class="box"></span><span class="grow">${esc(e.item)}</span><span class="small muted">${eqQty(e)}</span></li>`).join('')}</ul>`).join('') || TBD));
+route(/^\/equipment\/([\w-]+)$/, id => {
+  const isNew = id === 'new';
+  const e = isNew ? { id: uid('e'), item: '', group: '', scope: 'all', qty: '', location: '', note: '', sort: Math.max(0, ...DB.equipment.map(x => num(x.sort))) + 10 } : byId('equipment', id);
+  if (!e) return '<div class="empty">הפריט לא נמצא.</div>';
+  const sc = eqScope(e).split(/\s+/), ws = DB.workshops.slice().sort((a, b) => num(a.order) - num(b.order));
+  const groups = [...new Set(DB.equipment.map(x => x.group).filter(Boolean))];
+  after(() => {
+    const all = $('#e_all'); const sync = () => document.querySelectorAll('.e_ws').forEach(c => c.disabled = all.checked); all.onchange = sync; sync();
+    $('#eForm').onsubmit = ev => { ev.preventDefault(); const item = val('e_item'); if (!item) return toast('צריך שם פריט');
+      const picked = [...document.querySelectorAll('.e_ws:checked')].map(c => c.value);
+      Object.assign(e, { item, group: val('e_group'), qty: val('e_qty'), location: val('e_location'), note: val('e_note'), scope: all.checked || !picked.length ? 'all' : picked.join(' ') });
+      save('equipment', e); toast('נשמר'); location.hash = '#/equipment'; };
+  });
+  return `<h1>${isNew ? 'פריט חדש' : 'עריכת פריט'}</h1><form class="card" id="eForm" data-editing="1">
+    <label class="f"><span>פריט</span><input type="text" id="e_item" value="${esc(e.item)}"></label>
+    <label class="f"><span>קבוצה</span><input type="text" id="e_group" list="e_groups" value="${esc(e.group)}" placeholder="למשל: סדנת פיצה"><datalist id="e_groups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
+    <div class="f"><span>לאילו סדנאות</span>
+      <label class="row"><input type="checkbox" id="e_all" ${eqScope(e) === 'all' ? 'checked' : ''}> כל הסדנאות</label>
+      ${ws.map(w => `<label class="row"><input type="checkbox" class="e_ws" value="${esc(w.id)}" ${sc.includes(w.id) ? 'checked' : ''}> ${esc(w.name)}</label>`).join('')}</div>
+    <div class="grid2"><label class="f"><span>כמות</span><input type="text" id="e_qty" value="${esc(e.qty)}"></label>
+    <label class="f"><span>איפה נמצא</span><input type="text" id="e_location" value="${esc(e.location)}"></label></div>
+    <label class="f"><span>הערה</span><input type="text" id="e_note" value="${esc(e.note)}"></label>
+    <div class="actions"><button class="btn primary" type="submit">שמירה</button>
+    ${isNew ? '' : `<button class="btn danger" type="button" data-act="del" data-c="equipment" data-id="${e.id}" data-back="1">מחיקה</button>`}</div></form>`;
+});
+
 
 /* ================= לוח שיווק שבועי ================= */
 route(/^\/marketing(?:\/week\/([\d-]+))?$/, ws => {
