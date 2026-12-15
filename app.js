@@ -30,7 +30,7 @@ function toast(msg) {
 
 /* ================= אחסון וסנכרון ================= */
 const LS = { url: 'tables.api', code: 'tables.code', data: 'tables.data', queue: 'tables.queue' };
-const COLS = ['workshops','settings','quotes','bookings','tasks','inquiries','ideas','equipment','marketing'];
+const COLS = ['workshops','settings','quotes','bookings','tasks','inquiries','ideas','equipment','marketing','inbox'];
 const DEFAULT_SETTINGS = { id: 'main', depositPct: 30, balanceDaysBefore: 0, freeCancelHours: 48, lateCancelFeePct: 50,
   policyLegalNote: 'התנאים כפופים להוראות הדין ולזכויות הביטול הקבועות בחוק.', businessName: 'TABLES', businessDetails: '',
   followupDaysAfter: 1, followupMsg: 'היי, היה לנו כיף להתארח אצלכם אתמול! 🤍\n\nנשמח לשמוע איך הייתה החוויה שלכם בסדנה, מה אהבתם ואם יש משהו שהייתם מציעים לנו לשפר.\n\nתודה שבחרתם ב-TABLES, נשמח להיפגש שוב סביב השולחן!\n\nTABLES | Culinary Workshops' };
@@ -88,6 +88,7 @@ async function pull() {
     persist(); lastError = '';
     setSync(queue.length ? `${queue.length} ממתינים לשמירה` : 'מסונכרן');
     if (!document.querySelector('form[data-editing]')) rerender();
+    processInbox();
   } catch (e) { lastError = errText(e); setSync('לא מסונכרן', true); if (e.message === 'wrong_code' || e.message === 'locked') { render(); } }
 }
 function applyLocal(op) {
@@ -270,6 +271,7 @@ route(/^\/home$/, () => {
   return `
   ${lastError ? `<div class="note bad">${esc(lastError)} <a href="#" data-act="sync">לנסות שוב</a></div>` : ''}
   <h1>${fmtD(t)}</h1>
+  ${DB.inbox.filter(x => x.status === 'new' && !(x.workshopId && byId('workshops', x.workshopId))).map(x => `<a class="card link" href="#/inbox/${x.id}"><b>הזמנה חדשה ממתינה להשלמה</b><div class="small muted">${shortD(x.eventDate)} · ${esc(x.participants)} משתתפים · ${money(x.total)}. צריך לבחור סוג סדנה.</div></a>`).join('')}
   ${hero ? `<div class="card hero"><div class="small muted">${hero.date === t ? 'משימת היום' : 'משימה שהיה לה מועד ' + shortD(hero.date)}</div>
       <div class="row" style="margin-top:6px"><button class="chk" data-act="toggleTask" data-id="${hero.id}" aria-label="סימון כבוצע"></button>
       <div class="grow" style="font-size:19px;font-weight:700">${esc(hero.title)}</div></div>
@@ -643,8 +645,39 @@ function closeAutoTasks(b, keys, note) {
 }
 /* הוספה מהירה של הזמנה שכבר סוכמה, בלי לעבור דרך הצעת מחיר. קישור עם נתונים ממלא את הטופס מראש. */
 const b64uDecode = x => { try { return JSON.parse(decodeURIComponent(escape(atob(x.replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { return null; } };
-route(/^\/booking\/quick(?:\/([\w-]+))?$/, data => {
-  let rows = data ? b64uDecode(data) : null;
+function quickAdd(x, note) {
+  const q = newQuote({ workshopId: x.w, eventDate: x.d, eventTime: x.t || '', participants: x.n, clientName: x.name || 'טרם הוגדר', phone: x.phone || '', address: x.address || '' });
+  refreshFromCatalog(q);
+  if (num(x.total) !== num(q.basePrice)) q.manualTotal = num(x.total);
+  q.status = 'approved'; q.sentAt = new Date().toISOString(); q.notes = note || 'נוסף בהוספה מהירה של הזמנה שכבר סוכמה';
+  save('quotes', q);
+  const b = createBooking(q);
+  if (num(x.paid) > 0) { b.payments = [{ id: uid('p'), date: today(), amount: num(x.paid), method: '', note: 'שולם לפני ההוספה לאפליקציה' }]; save('bookings', b); syncPaymentTasks(b); makeAutoTasks(b); }
+  return b;
+}
+const inboxRow = it => ({ w: it.workshopId, d: it.eventDate, t: it.eventTime, n: num(it.participants), total: it.total, paid: num(it.paid), name: it.clientName, phone: it.phone, address: it.address });
+// הזמנות ש-Claude הוסיף לתיקייה ב-Drive נפתחות כאן אוטומטית. הזמנה בלי סוג סדנה מחכה להשלמה במסך הבית.
+let inboxBusy = false;
+async function processInbox() {
+  if (inboxBusy) return; inboxBusy = true;
+  try {
+    for (const it of DB.inbox.filter(x => x.status === 'new' && x.workshopId && byId('workshops', x.workshopId))) {
+      let c; try { c = await api('claimInbox', { id: it.id }); } catch (e) { continue; }
+      if (!c || !c.ok) continue;
+      const b = quickAdd(inboxRow(it), 'נוסף אוטומטית מהזמנה ש-Claude רשם' + (it.notes ? ': ' + it.notes : ''));
+      Object.assign(it, { status: 'done', bookingId: b.id }); save('inbox', it);
+      toast('נוספה הזמנה: ' + (b.workshopName || '') + ' ' + shortD(b.eventDate));
+    }
+  } finally { inboxBusy = false; }
+  if (!document.querySelector('form[data-editing]')) rerender();
+}
+route(/^\/inbox\/([\w-]+)$/, id => {
+  const it = byId('inbox', id); if (!it) return '<div class="empty">ההזמנה לא נמצאה.</div>';
+  if (it.status === 'done') return `<div class="card">ההזמנה כבר נוספה. <a href="#/bookings">להזמנות</a></div>`;
+  return quickForm([inboxRow(it)], id);
+});
+route(/^\/booking\/quick(?:\/([\w-]+))?$/, data => quickForm(data ? b64uDecode(data) : null));
+function quickForm(rows, inboxId) {
   if (!Array.isArray(rows) || !rows.length) rows = [{}];
   const ws = workshops();
   const fld = (i, k, label, type, v, extra) => `<label class="f"><span>${label}</span><input type="${type}" id="k${i}_${k}" value="${esc(v == null ? '' : v)}" ${extra || ''}></label>`;
@@ -652,15 +685,8 @@ route(/^\/booking\/quick(?:\/([\w-]+))?$/, data => {
     const items = rows.map((_, i) => ({ w: val(`k${i}_w`), d: val(`k${i}_d`), t: val(`k${i}_t`), n: num(val(`k${i}_n`)), name: val(`k${i}_name`), phone: val(`k${i}_phone`), address: val(`k${i}_address`), total: val(`k${i}_total`), paid: num(val(`k${i}_paid`)) }));
     const bad = items.findIndex(x => !x.w || !x.d || !x.n || !has(x.total));
     if (bad > -1) return toast(`בהזמנה ${bad + 1} חסרים סדנה, תאריך, משתתפים או מחיר`);
-    items.forEach(x => {
-      const q = newQuote({ workshopId: x.w, eventDate: x.d, eventTime: x.t, participants: x.n, clientName: x.name || 'טרם הוגדר', phone: x.phone, address: x.address });
-      refreshFromCatalog(q);
-      if (num(x.total) !== num(q.basePrice)) q.manualTotal = num(x.total);
-      q.status = 'approved'; q.sentAt = new Date().toISOString(); q.notes = 'נוסף בהוספה מהירה של הזמנה שכבר סוכמה';
-      save('quotes', q);
-      const b = createBooking(q);
-      if (x.paid > 0) { b.payments = [{ id: uid('p'), date: today(), amount: x.paid, method: '', note: 'שולם לפני ההוספה לאפליקציה' }]; save('bookings', b); syncPaymentTasks(b); makeAutoTasks(b); }
-    });
+    items.forEach(x => quickAdd(x));
+    if (inboxId) { const ib = byId('inbox', inboxId); if (ib) { ib.status = 'done'; save('inbox', ib); } }
     toast(items.length > 1 ? `נוספו ${items.length} הזמנות` : 'ההזמנה נוספה'); location.hash = '#/bookings'; }; });
   return `<h1>הוספת הזמנה שכבר סוכמה</h1><p class="sub">נפתחת הזמנה עם משימות גבייה והכנה, בלי לשלוח הצעת מחיר.</p>
   <form id="quickForm" data-editing="1">${rows.map((r, i) => `<div class="card">${rows.length > 1 ? `<h3>הזמנה ${i + 1}</h3>` : ''}
@@ -671,7 +697,7 @@ route(/^\/booking\/quick(?:\/([\w-]+))?$/, data => {
     ${fld(i, 'name', 'שם הלקוח', 'text', r.name, 'placeholder="טרם הוגדר"')}
     <div class="grid2">${fld(i, 'phone', 'טלפון', 'tel', r.phone)}${fld(i, 'address', 'כתובת', 'text', r.address)}</div></div>`).join('')}
   <button class="btn primary" type="submit">${rows.length > 1 ? 'הוספת ההזמנות' : 'הוספת ההזמנה'}</button></form>`;
-});
+}
 function bookingCard(b) {
   const st = bookingStatus(b);
   return `<a class="card link" href="#/booking/${b.id}"><div class="row between"><div class="grow"><b>${esc(b.clientName)}</b>

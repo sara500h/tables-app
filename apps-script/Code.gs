@@ -6,12 +6,14 @@
  * בלי קוד נכון, הסקריפט לא מחזיר שום נתון.
  */
 
-var VERSION = 1;
+var VERSION = 2;
+// תיקייה ב-Drive שלך שאליה Claude מוסיף הזמנות. הסקריפט קורא ממנה רק קבצים שבבעלותך.
+var INBOX_FOLDER_NAME = 'TABLES – הזמנות מ-Claude';
 var COLLECTIONS = ['workshops', 'settings', 'quotes', 'bookings', 'tasks',
-                   'inquiries', 'ideas', 'equipment', 'marketing'];
+                   'inquiries', 'ideas', 'equipment', 'marketing', 'inbox'];
 var SHEET_TITLES = {
   workshops: 'workshops', settings: 'settings', quotes: 'quotes', bookings: 'bookings',
-  tasks: 'tasks', inquiries: 'inquiries', ideas: 'ideas', equipment: 'equipment', marketing: 'marketing'
+  tasks: 'tasks', inquiries: 'inquiries', ideas: 'ideas', equipment: 'equipment', marketing: 'marketing', inbox: 'inbox'
 };
 var MAX_FAILS = 8;            // ניסיונות שגויים לפני נעילה זמנית
 var LOCK_SECONDS = 15 * 60;   // משך הנעילה
@@ -47,14 +49,23 @@ function doPost(e) {
       case 'ping':
         return json_({ ok: true, version: VERSION });
       case 'getAll':
+        var inboxError = '';
+        try { importInbox_(); } catch (ie) { inboxError = String(ie && ie.message || ie); }
         var out = {};
         COLLECTIONS.forEach(function (c) { out[c] = readAll_(c); });
-        return json_({ ok: true, data: out, serverTime: new Date().toISOString() });
+        return json_({ ok: true, data: out, serverTime: new Date().toISOString(), inboxError: inboxError });
       case 'upsert':
         checkCollection_(req.collection);
         if (!req.item || !req.item.id) return json_({ ok: false, error: 'missing_id' });
         var saved = upsert_(req.collection, req.item);
         return json_({ ok: true, item: saved });
+      case 'claimInbox':
+        var row = readAll_('inbox').filter(function (x) { return x.id === String(req.id || ''); })[0];
+        if (!row) return json_({ ok: false, error: 'not_found' });
+        var stale = row.status === 'claimed' && (Date.now() - new Date(row.claimedAt || 0).getTime()) > 10 * 60 * 1000;
+        if (row.status !== 'new' && !stale) return json_({ ok: false, error: 'already_claimed' });
+        row.status = 'claimed'; row.claimedAt = new Date().toISOString();
+        return json_({ ok: true, item: upsert_('inbox', row) });
       case 'remove':
         checkCollection_(req.collection);
         remove_(req.collection, String(req.id || ''));
@@ -180,6 +191,57 @@ function findRow_(sh, id) {
   var ids = sh.getRange(2, 1, last - 1, 1).getValues();
   for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === id) return i + 2;
   return -1;
+}
+
+
+/* ---------- תיבת הזמנות מ-Claude ---------- */
+// Claude יוצר בתיקייה קובץ טקסט קטן לכל הזמנה שסוכמה. הסקריפט מעתיק אותו לגיליון inbox,
+// והאפליקציה פותחת ממנו הזמנה רגילה. רק קבצים שבבעלות בעלת הגיליון נקראים, ורק שדות מוכרים נשמרים.
+function importInbox_() {
+  var me = Session.getEffectiveUser().getEmail();
+  var folders = DriveApp.getFoldersByName(INBOX_FOLDER_NAME);
+  var seen = {};
+  readAll_('inbox').forEach(function (x) { seen[x.fileId] = true; });
+  while (folders.hasNext()) {
+    var folder = folders.next();
+    if (!ownedByMe_(folder, me)) continue;
+    var files = folder.getFiles();
+    while (files.hasNext()) {
+      var f = files.next();
+      if (seen[f.getId()] || !ownedByMe_(f, me) || f.getSize() > 20000) continue;
+      var data;
+      try { data = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (e) { continue; }
+      if (!data || data.type !== 'tables-booking' || !Array.isArray(data.items)) continue;
+      data.items.slice(0, 20).forEach(function (it, i) {
+        var clean = cleanInboxItem_(it);
+        if (!clean) return;
+        clean.id = 'ib_' + f.getId().replace(/[^\w-]/g, '') + '_' + i;
+        clean.fileId = f.getId(); clean.status = 'new'; clean.createdAt = new Date().toISOString();
+        upsert_('inbox', clean);
+      });
+      seen[f.getId()] = true;
+      try { if (f.getName().indexOf('✓ ') !== 0) f.setName('✓ ' + f.getName()); } catch (e) {}
+    }
+  }
+}
+
+function ownedByMe_(item, me) {
+  try { var o = item.getOwner(); return !!o && o.getEmail() === me; } catch (e) { return false; }
+}
+
+function cleanInboxItem_(it) {
+  if (!it || typeof it !== 'object') return null;
+  var s = function (v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').slice(0, max || 200).trim(); };
+  var date = s(it.eventDate, 10), time = s(it.eventTime, 5);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  if (time && !/^\d{2}:\d{2}$/.test(time)) time = '';
+  var n = Math.round(Number(it.participants)), total = Number(it.total), paid = Number(it.paid || 0);
+  if (!(n >= 1 && n <= 500) || !(total >= 0 && total < 1000000) || !(paid >= 0 && paid <= total)) return null;
+  var wid = s(it.workshopId, 40);
+  var known = readAll_('workshops').map(function (w) { return w.id; });
+  if (wid && known.indexOf(wid) < 0) wid = '';
+  return { workshopId: wid, eventDate: date, eventTime: time, participants: n, total: total, paid: paid,
+    clientName: s(it.clientName, 120), phone: s(it.phone, 30), address: s(it.address, 200), notes: s(it.notes, 500) };
 }
 
 /* ---------- הקמה ראשונה ונתוני פתיחה ---------- */
