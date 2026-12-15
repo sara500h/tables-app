@@ -1,4 +1,4 @@
-const CACHE = 'tables-v7';
+const CACHE = 'tables-v8';
 const SHELL = ['./', './index.html', './app.js', './styles.css', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
   './brand/logo.png', './brand/logo-sm.webp', './terms.js', './terms.html'];

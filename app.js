@@ -641,6 +641,37 @@ function closeAutoTasks(b, keys, note) {
   DB.tasks.filter(t => t.bookingId === b.id && t.auto && !t.done && (!keys || keys.includes(t.autoKey))).forEach(t => {
     t.done = true; t.doneAt = new Date().toISOString(); if (note) t.note = note; save('tasks', t); });
 }
+/* הוספה מהירה של הזמנה שכבר סוכמה, בלי לעבור דרך הצעת מחיר. קישור עם נתונים ממלא את הטופס מראש. */
+const b64uDecode = x => { try { return JSON.parse(decodeURIComponent(escape(atob(x.replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { return null; } };
+route(/^\/booking\/quick(?:\/([\w-]+))?$/, data => {
+  let rows = data ? b64uDecode(data) : null;
+  if (!Array.isArray(rows) || !rows.length) rows = [{}];
+  const ws = workshops();
+  const fld = (i, k, label, type, v, extra) => `<label class="f"><span>${label}</span><input type="${type}" id="k${i}_${k}" value="${esc(v == null ? '' : v)}" ${extra || ''}></label>`;
+  after(() => { $('#quickForm').onsubmit = e => { e.preventDefault();
+    const items = rows.map((_, i) => ({ w: val(`k${i}_w`), d: val(`k${i}_d`), t: val(`k${i}_t`), n: num(val(`k${i}_n`)), name: val(`k${i}_name`), phone: val(`k${i}_phone`), address: val(`k${i}_address`), total: val(`k${i}_total`), paid: num(val(`k${i}_paid`)) }));
+    const bad = items.findIndex(x => !x.w || !x.d || !x.n || !has(x.total));
+    if (bad > -1) return toast(`בהזמנה ${bad + 1} חסרים סדנה, תאריך, משתתפים או מחיר`);
+    items.forEach(x => {
+      const q = newQuote({ workshopId: x.w, eventDate: x.d, eventTime: x.t, participants: x.n, clientName: x.name || 'טרם הוגדר', phone: x.phone, address: x.address });
+      refreshFromCatalog(q);
+      if (num(x.total) !== num(q.basePrice)) q.manualTotal = num(x.total);
+      q.status = 'approved'; q.sentAt = new Date().toISOString(); q.notes = 'נוסף בהוספה מהירה של הזמנה שכבר סוכמה';
+      save('quotes', q);
+      const b = createBooking(q);
+      if (x.paid > 0) { b.payments = [{ id: uid('p'), date: today(), amount: x.paid, method: '', note: 'שולם לפני ההוספה לאפליקציה' }]; save('bookings', b); syncPaymentTasks(b); makeAutoTasks(b); }
+    });
+    toast(items.length > 1 ? `נוספו ${items.length} הזמנות` : 'ההזמנה נוספה'); location.hash = '#/bookings'; }; });
+  return `<h1>הוספת הזמנה שכבר סוכמה</h1><p class="sub">נפתחת הזמנה עם משימות גבייה והכנה, בלי לשלוח הצעת מחיר.</p>
+  <form id="quickForm" data-editing="1">${rows.map((r, i) => `<div class="card">${rows.length > 1 ? `<h3>הזמנה ${i + 1}</h3>` : ''}
+    <label class="f"><span>סדנה</span><select id="k${i}_w"><option value="">בחרי סדנה</option>${ws.map(w => `<option value="${esc(w.id)}" ${w.id === r.w ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
+    <div class="grid2">${fld(i, 'd', 'תאריך', 'date', r.d)}${fld(i, 't', 'שעה', 'time', r.t)}</div>
+    <div class="grid2">${fld(i, 'n', 'משתתפים', 'number', r.n, 'inputmode="numeric"')}${fld(i, 'total', 'מחיר שסוכם (₪)', 'number', r.total, 'inputmode="numeric"')}</div>
+    ${fld(i, 'paid', 'כבר שולם (₪)', 'number', r.paid || '', 'inputmode="numeric" placeholder="0"')}
+    ${fld(i, 'name', 'שם הלקוח', 'text', r.name, 'placeholder="טרם הוגדר"')}
+    <div class="grid2">${fld(i, 'phone', 'טלפון', 'tel', r.phone)}${fld(i, 'address', 'כתובת', 'text', r.address)}</div></div>`).join('')}
+  <button class="btn primary" type="submit">${rows.length > 1 ? 'הוספת ההזמנות' : 'הוספת ההזמנה'}</button></form>`;
+});
 function bookingCard(b) {
   const st = bookingStatus(b);
   return `<a class="card link" href="#/booking/${b.id}"><div class="row between"><div class="grow"><b>${esc(b.clientName)}</b>
@@ -652,7 +683,7 @@ route(/^\/bookings(?:\/(past))?$/, past => {
   const t = today();
   const list = DB.bookings.filter(b => past ? (b.eventDate < t || b.status === 'cancelled' || b.status === 'done') : (b.eventDate >= t && b.status !== 'cancelled' && b.status !== 'done'))
     .sort((a, b) => past ? b.eventDate.localeCompare(a.eventDate) : a.eventDate.localeCompare(b.eventDate));
-  return `<h1>הזמנות</h1>
+  return `<div class="row between"><h1>הזמנות</h1><a class="btn sm" href="#/booking/quick">+ הזמנה שכבר סוכמה</a></div>
   <div class="seg"><a href="#/bookings" class="${past ? '' : 'on'}">קרובות</a><a href="#/bookings/past" class="${past ? 'on' : ''}">עבר ומבוטלות</a></div>
   ${list.length ? list.map(bookingCard).join('') : `<div class="card empty">${past ? 'אין הזמנות קודמות.' : 'אין הזמנות קרובות. כל הזמנה נפתחת מהצעת מחיר שהלקוח אישר.'}</div>`}
   <a class="fab" href="#/quote/new" aria-label="הצעת מחיר חדשה">+</a>`;
